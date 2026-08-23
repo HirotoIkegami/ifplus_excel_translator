@@ -72,7 +72,9 @@ manufacturer_map_default = {
     'マックスゲームズ': 'MAXGAMES',
     'ペンギンパレード': 'Penguin Parade',
     'プルーフ': 'PROOF',
-    'ツキナギ': 'Tsukinagi'
+    'ツキナギ': 'Tsukinagi',
+    'シーワン': 'Xiwang',
+    'シーズナルプランツ': 'Seasonal plants'
 }
  
 # -----------------------------
@@ -80,6 +82,16 @@ manufacturer_map_default = {
 # -----------------------------
 def norm_text(s: str) -> str:
     return unicodedata.normalize('NFKC', str(s)).strip()
+ 
+def _hash_df(df: pd.DataFrame) -> int:
+    """DataFrameの内容ハッシュを返す（変更検知用）"""
+    try:
+        cols = [c for c in ['Japanese', 'English'] if c in df.columns]
+        return int(pd.util.hash_pandas_object(
+            df[cols].fillna('').reset_index(drop=True)
+        ).sum())
+    except Exception:
+        return 0
  
 # -----------------------------
 # Load from CSV and MERGE with defaults
@@ -137,23 +149,32 @@ st.sidebar.header("メーカー名 日本語から英語")
 # Load or initialize map in session
 if "manufacturer_df" not in st.session_state:
     st.session_state.manufacturer_df = load_map_df()
+    # 最初に読み込んだ状態を基準ハッシュとして保存
+    st.session_state._mfr_hash = _hash_df(st.session_state.manufacturer_df)
  
 # Merge button to pull new defaults into current table
 if st.sidebar.button("新しく会社名を入れた時のみ押す"):
     st.session_state.manufacturer_df = load_map_df()
     save_map_df(st.session_state.manufacturer_df)
+    st.session_state._mfr_hash = _hash_df(st.session_state.manufacturer_df)
     st.sidebar.success("辞書をマージして保存しました")
  
-# Editor
+# Editor（key を固定してリセットを防ぐ）
 edited_df = st.sidebar.data_editor(
     st.session_state.manufacturer_df,
     num_rows="dynamic",
-    use_container_width=True
+    use_container_width=True,
+    key="manufacturer_editor"
 )
  
-# Save back
+# セッション状態を常に更新
 st.session_state.manufacturer_df = edited_df
-save_map_df(edited_df)
+ 
+# データが実際に変わったときだけ CSV を保存（不要な上書きを防ぐ）
+_curr_hash = _hash_df(edited_df)
+if _curr_hash != st.session_state.get('_mfr_hash'):
+    save_map_df(edited_df)
+    st.session_state._mfr_hash = _curr_hash
  
 # Dict for mapping
 manufacturer_map = dict(zip(edited_df["Japanese"], edited_df["English"]))
