@@ -1,5 +1,5 @@
 # streamlit run /Users/hiroto/Documents/Github/auto-translation-ifplus/app.py
- 
+
 import streamlit as st
 import pandas as pd
 import unicodedata
@@ -11,12 +11,12 @@ from openpyxl.styles import Alignment, Border, Side
 from openpyxl import load_workbook
 import xlrd
 import os
- 
+
 # -----------------------------
 # Persistent CSV save location
 # -----------------------------
 SAVE_PATH = "manufacturer_map.csv"
- 
+
 # -----------------------------
 # Default manufacturer map
 # -----------------------------
@@ -76,13 +76,13 @@ manufacturer_map_default = {
     'シーワン': 'Xiwang',
     'シーズナルプランツ': 'Seasonal plants'
 }
- 
+
 # -----------------------------
 # Helpers
 # -----------------------------
 def norm_text(s: str) -> str:
     return unicodedata.normalize('NFKC', str(s)).strip()
- 
+
 def _hash_df(df: pd.DataFrame) -> int:
     """DataFrameの内容ハッシュを返す（変更検知用）"""
     try:
@@ -92,7 +92,7 @@ def _hash_df(df: pd.DataFrame) -> int:
         ).sum())
     except Exception:
         return 0
- 
+
 # -----------------------------
 # Load from CSV and MERGE with defaults
 # -----------------------------
@@ -103,7 +103,7 @@ def load_map_df():
         .astype(str)
     )
     default_df['__key'] = default_df['Japanese'].map(norm_text)
- 
+
     if os.path.exists(SAVE_PATH):
         try:
             csv_df = pd.read_csv(SAVE_PATH, dtype=str).fillna('')
@@ -112,7 +112,7 @@ def load_map_df():
         if 'Japanese' not in csv_df or 'English' not in csv_df:
             csv_df = pd.DataFrame(columns=['Japanese', 'English'])
         csv_df['__key'] = csv_df['Japanese'].map(norm_text)
- 
+
         merged = pd.merge(
             default_df[['__key', 'Japanese', 'English']].rename(columns={'English': 'English_default'}),
             csv_df[['__key', 'Japanese', 'English']].rename(columns={'Japanese': 'Japanese_csv', 'English': 'English_csv'}),
@@ -121,14 +121,14 @@ def load_map_df():
         merged['Japanese'] = merged['Japanese_csv'].fillna(merged['Japanese'])
         merged['English'] = merged['English_csv'].fillna(merged['English_default'])
         merged = merged[['Japanese', 'English', '__key']]
- 
+
         only_csv = csv_df[~csv_df['__key'].isin(merged['__key'])][['Japanese', 'English', '__key']]
         out = pd.concat([merged, only_csv], ignore_index=True)
         out = out.drop_duplicates(subset='__key').drop(columns='__key').sort_values('Japanese').reset_index(drop=True)
         return out
     else:
         return default_df.drop(columns='__key', errors='ignore')
- 
+
 # -----------------------------
 # Save map to CSV with guard
 # -----------------------------
@@ -140,25 +140,25 @@ def save_map_df(df):
             df_out[c] = ''
     df_out = df_out[cols]
     df_out.to_csv(SAVE_PATH, index=False)
- 
+
 # -----------------------------
 # App UI
 # -----------------------------
 st.sidebar.header("メーカー名 日本語から英語")
- 
+
 # Load or initialize map in session
 if "manufacturer_df" not in st.session_state:
     st.session_state.manufacturer_df = load_map_df()
     # 最初に読み込んだ状態を基準ハッシュとして保存
     st.session_state._mfr_hash = _hash_df(st.session_state.manufacturer_df)
- 
+
 # Merge button to pull new defaults into current table
 if st.sidebar.button("新しく会社名を入れた時のみ押す"):
     st.session_state.manufacturer_df = load_map_df()
     save_map_df(st.session_state.manufacturer_df)
     st.session_state._mfr_hash = _hash_df(st.session_state.manufacturer_df)
     st.sidebar.success("辞書をマージして保存しました")
- 
+
 # Editor（key を固定してリセットを防ぐ）
 edited_df = st.sidebar.data_editor(
     st.session_state.manufacturer_df,
@@ -166,19 +166,18 @@ edited_df = st.sidebar.data_editor(
     use_container_width=True,
     key="manufacturer_editor"
 )
- 
-# セッション状態を常に更新
-st.session_state.manufacturer_df = edited_df
- 
-# データが実際に変わったときだけ CSV を保存（不要な上書きを防ぐ）
+
+# データが実際に変わったときだけ CSV 保存＆ベースデータ更新
+# （ベースデータを毎回変えると data_editor がリセットされ「2回入力」問題の原因になる）
 _curr_hash = _hash_df(edited_df)
 if _curr_hash != st.session_state.get('_mfr_hash'):
     save_map_df(edited_df)
     st.session_state._mfr_hash = _curr_hash
- 
+    st.session_state.manufacturer_df = edited_df.reset_index(drop=True)
+
 # Dict for mapping
 manufacturer_map = dict(zip(edited_df["Japanese"], edited_df["English"]))
- 
+
 # Month map for release text clean
 month_map = {
     'January':'Jan','February':'Feb','March':'Mar',
@@ -186,20 +185,20 @@ month_map = {
     'July':'Jul','August':'Aug','September':'Sep',
     'October':'Oct','November':'Nov','December':'Dec'
 }
- 
+
 translator = GoogleTranslator(source='ja', target='en')
- 
+
 st.title("商品案内 Excel Translator")
 st.write("xls か xlsx をアップロードしてください。翻訳と整形を行います。")
- 
+
 uploaded = st.file_uploader("Excel を選択", type=["xls", "xlsx"])
 if not uploaded:
     st.stop()
- 
+
 # Read bytes
 data = uploaded.read()
 ext = uploaded.name.split('.')[-1].lower()
- 
+
 # Extract hyperlinks from 商品名 column if present
 hyperlinks = []
 if ext == 'xls':
@@ -241,7 +240,7 @@ else:
     else:
         hyperlinks = [None] * (ws.max_row - 1)
     df = pd.read_excel(BytesIO(data), engine='openpyxl')
- 
+
 # Drop and rename
 df = df.drop(columns=['Category', '発注希望数', '備考'], errors='ignore')
 df = df.rename(columns={
@@ -257,7 +256,7 @@ df = df.rename(columns={
     'OFF %': 'OFF %',
     'JAN': 'JAN'
 })
- 
+
 # Formatting functions
 def format_dates_off_jan(df_in: pd.DataFrame) -> pd.DataFrame:
     df_out = df_in.copy()
@@ -279,7 +278,7 @@ def format_dates_off_jan(df_in: pd.DataFrame) -> pd.DataFrame:
                 return ""
         df_out['JAN'] = df_out['JAN'].apply(lambda x: fmt_jan(x) if pd.notna(x) else "")
     return df_out
- 
+
 def format_prices(df_in: pd.DataFrame) -> pd.DataFrame:
     df_out = df_in.copy()
     for col in ['Maker price', 'OFF price']:
@@ -291,7 +290,7 @@ def format_prices(df_in: pd.DataFrame) -> pd.DataFrame:
                     return ""
             df_out[col] = df_out[col].apply(lambda x: fmt_price(x) if pd.notna(x) else "")
     return df_out
- 
+
 def normalize_maker(df_in: pd.DataFrame) -> pd.DataFrame:
     df_out = df_in.copy()
     if 'Maker' in df_out:
@@ -299,16 +298,16 @@ def normalize_maker(df_in: pd.DataFrame) -> pd.DataFrame:
             lambda x: manufacturer_map.get(norm_text(x), norm_text(x))
         )
     return df_out
- 
+
 # Apply formatting
 df = format_dates_off_jan(df)
 df = format_prices(df)
 df = normalize_maker(df)
- 
+
 # Progress and status
 progress_bar = st.progress(0)
 message_placeholder = st.empty()
- 
+
 # Translate Name with URL preservation
 if 'Name' in df:
     total = len(df)
@@ -328,7 +327,7 @@ if 'Name' in df:
         if pct == 100:
             message_placeholder.text('ダウンロードボタンがもう少しで出ます')
     df['Name'] = translated_names
- 
+
 # Release handling
 if 'Release' in df:
     new_vals = []
@@ -345,27 +344,27 @@ if 'Release' in df:
                 tr = tr.replace(full, abbr)
             new_vals.append(tr)
     df['Release'] = new_vals
- 
+
 # Column order
 order = ['Deadline', 'Release', 'Maker', 'JAN', 'Name', 'Inner', 'Carton', 'BOX/carton', 'Maker price', 'OFF price', 'OFF %']
 df = df[[c for c in order if c in df.columns]]
- 
+
 # Write to Excel buffer with widths and hyperlink styles
 buffer = BytesIO()
 with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
     df.to_excel(writer, index=False, sheet_name='Sheet1')
     ws_out = writer.sheets['Sheet1']
- 
+
     # column widths
     for col_cells in ws_out.columns:
         values = [str(c.value) if c.value is not None else "" for c in col_cells]
         width = min(max((len(v) for v in values), default=0) + 2, 50)
         ws_out.column_dimensions[col_cells[0].column_letter].width = width
- 
+
     # border style (thin grid on all cells)
     thin = Side(border_style='thin', color='000000')
     all_borders = Border(left=thin, right=thin, top=thin, bottom=thin)
- 
+
     # alignment and hyperlinks
     headers = [cell.value for cell in next(ws_out.iter_rows(min_row=1, max_row=1))]
     hdr_index = {h: i for i, h in enumerate(headers)}
@@ -391,9 +390,9 @@ with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
                 cell.alignment = Alignment(horizontal='right', vertical='center')
             else:
                 cell.alignment = Alignment(horizontal='center', vertical='center')
- 
+
 buffer.seek(0)
- 
+
 # Download button
 st.download_button(
     label="翻訳済みファイルをダウンロード",
