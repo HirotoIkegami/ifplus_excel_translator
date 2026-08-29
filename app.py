@@ -74,7 +74,8 @@ manufacturer_map_default = {
     'プルーフ': 'PROOF',
     'ツキナギ': 'Tsukinagi',
     'シーワン': 'Xiwang',
-    'シーズナルプランツ': 'Seasonal plants'
+    'シーズナルプランツ': 'Seasonal plants',
+    'ああああ': 'AAAA'
 }
 
 # -----------------------------
@@ -92,6 +93,37 @@ def _hash_df(df: pd.DataFrame) -> int:
         ).sum())
     except Exception:
         return 0
+
+# 月番号 → 英語略称 / フル名
+_MON_ABBR = {'1':'Jan','2':'Feb','3':'Mar','4':'Apr','5':'May','6':'Jun',
+              '7':'Jul','8':'Aug','9':'Sep','10':'Oct','11':'Nov','12':'Dec'}
+_MON_FULL = {'1':'January','2':'February','3':'March','4':'April','5':'May','6':'June',
+             '7':'July','8':'August','9':'September','10':'October','11':'November','12':'December'}
+
+def translate_ja_date(text: str) -> str:
+    """日本語の発売日テキストをネットワーク不要で英語へ変換。
+    例: '9月下旬' → 'End Sep.'  '7月中旬～下旬' → 'Mid-Jul.'  '10月上旬' → 'Early Oct.'
+    """
+    t = norm_text(text)
+    if not t or t.lower() == 'nan':
+        return ''
+    if '未定' in t or '調整' in t:
+        return 'TBD'
+    if '年末' in t:
+        return 'End of Year'
+    m = re.search(r'(\d{1,2})月', t)
+    if not m:
+        return t  # 変換できない場合はそのまま
+    mon = m.group(1)
+    abbr = _MON_ABBR.get(mon, mon + 'M')
+    full = _MON_FULL.get(mon, mon + 'M')
+    if '上旬' in t:
+        return f'Early {abbr}.'
+    if '中旬' in t:          # 中旬～下旬 も Mid にまとめる
+        return f'Mid-{abbr}.'
+    if '下旬' in t or '末' in t:
+        return f'End {abbr}.'
+    return full              # "7月" だけなら "July"
 
 # -----------------------------
 # Load from CSV and MERGE with defaults
@@ -308,27 +340,43 @@ df = normalize_maker(df)
 progress_bar = st.progress(0)
 message_placeholder = st.empty()
 
-# Translate Name with URL preservation
+# Translate Name with URL preservation (バッチ翻訳で高速化・エラー時は警告表示)
 if 'Name' in df:
     total = len(df)
-    translated_names = []
+    progress_bar.progress(10)
+
+    # URLを分離してテキスト部分だけ抽出
+    url_map = {}
+    texts_to_translate = []
     for i, val in enumerate(df['Name'].fillna('')):
         txt = str(val).strip()
         urls = re.findall(r'(https?://\S+)', txt)
         text_only = re.sub(r'https?://\S+', '', txt).strip()
-        try:
-            tr_text = translator.translate(text_only) if text_only else text_only
-        except Exception:
-            tr_text = text_only
-        translated = tr_text + (' ' + ' '.join(urls) if urls else '')
-        translated_names.append(translated)
-        pct = int((i + 1) / max(total, 1) * 100)
-        progress_bar.progress(pct)
-        if pct == 100:
-            message_placeholder.text('ダウンロードボタンがもう少しで出ます')
-    df['Name'] = translated_names
+        url_map[i] = urls
+        texts_to_translate.append(text_only)
 
-# Release handling
+    # バッチ翻訳（一括で送る方がレート制限に引っかかりにくい）
+    translated_texts = texts_to_translate[:]  # デフォルトは原文
+    try:
+        non_empty = [(i, t) for i, t in enumerate(texts_to_translate) if t]
+        if non_empty:
+            idxs, txts = zip(*non_empty)
+            results = translator.translate_batch(list(txts))
+            for idx, result in zip(idxs, results):
+                translated_texts[idx] = result if result else texts_to_translate[idx]
+    except Exception as e:
+        st.warning(f"⚠️ 商品名の翻訳に失敗しました（Google Translateに接続できません）: {e}")
+
+    translated_names = []
+    for i, tr_text in enumerate(translated_texts):
+        urls = url_map.get(i, [])
+        translated_names.append(tr_text + (' ' + ' '.join(urls) if urls else ''))
+
+    df['Name'] = translated_names
+    progress_bar.progress(90)
+    message_placeholder.text('ダウンロードボタンがもう少しで出ます')
+
+# Release handling（日本語テキストは正規表現で変換、翻訳不要）
 if 'Release' in df:
     new_vals = []
     for val in df['Release']:
@@ -336,13 +384,8 @@ if 'Release' in df:
         if pd.notna(dt):
             new_vals.append(dt.strftime('%d-%b'))
         else:
-            try:
-                tr = translator.translate(str(val).strip()) if pd.notna(val) else ''
-            except Exception:
-                tr = str(val).strip() if pd.notna(val) else ''
-            for full, abbr in month_map.items():
-                tr = tr.replace(full, abbr)
-            new_vals.append(tr)
+            s = str(val).strip() if pd.notna(val) else ''
+            new_vals.append(translate_ja_date(s) if s else '')
     df['Release'] = new_vals
 
 # Column order
