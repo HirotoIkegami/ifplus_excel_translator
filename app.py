@@ -380,8 +380,6 @@ if 'Name' in df:
                 translation_errors += 1
         translated = tr_text + (' ' + ' '.join(urls) if urls else '')
         translated_names.append(translated)
-        if text_only:
-            _time.sleep(0.15)  # レートリミット対策
         pct = int((i + 1) / max(total, 1) * 100)
         progress_bar.progress(pct)
         if pct == 100:
