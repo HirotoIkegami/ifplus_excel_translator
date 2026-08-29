@@ -5,6 +5,7 @@ import pandas as pd
 import unicodedata
 import re
 import requests as _requests
+import time as _time
 from datetime import datetime
 from io import BytesIO
 from openpyxl.styles import Alignment, Border, Side
@@ -217,16 +218,27 @@ month_map = {
     'October':'Oct','November':'Nov','December':'Dec'
 }
 
+_GTX_HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+}
+
 def _google_translate(text: str) -> str:
     """Direct call to Google's public gtx endpoint — no HTML scraping, very stable."""
     if not text:
         return text
     url = "https://translate.googleapis.com/translate_a/single"
     params = {'client': 'gtx', 'sl': 'ja', 'tl': 'en', 'dt': 't', 'q': text}
-    r = _requests.get(url, params=params, timeout=10)
-    r.raise_for_status()
-    data = r.json()
-    return ''.join(seg[0] for seg in data[0] if seg[0])
+    for attempt in range(3):
+        try:
+            r = _requests.get(url, params=params, headers=_GTX_HEADERS, timeout=10)
+            r.raise_for_status()
+            data = r.json()
+            return ''.join(seg[0] for seg in data[0] if seg[0])
+        except Exception:
+            if attempt < 2:
+                _time.sleep(1.5 ** attempt)  # 0s, 1.5s と待機してリトライ
+            else:
+                raise
 
 st.title("商品案内 Excel Translator")
 st.write("xls か xlsx をアップロードしてください。翻訳と整形を行います。")
@@ -368,6 +380,8 @@ if 'Name' in df:
                 translation_errors += 1
         translated = tr_text + (' ' + ' '.join(urls) if urls else '')
         translated_names.append(translated)
+        if text_only:
+            _time.sleep(0.15)  # レートリミット対策
         pct = int((i + 1) / max(total, 1) * 100)
         progress_bar.progress(pct)
         if pct == 100:
