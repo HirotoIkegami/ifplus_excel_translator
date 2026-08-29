@@ -4,7 +4,7 @@ import streamlit as st
 import pandas as pd
 import unicodedata
 import re
-from deep_translator import GoogleTranslator
+import requests as _requests
 from datetime import datetime
 from io import BytesIO
 from openpyxl.styles import Alignment, Border, Side
@@ -217,7 +217,16 @@ month_map = {
     'October':'Oct','November':'Nov','December':'Dec'
 }
 
-translator = GoogleTranslator(source='ja', target='en')
+def _google_translate(text: str) -> str:
+    """Direct call to Google's public gtx endpoint — no HTML scraping, very stable."""
+    if not text:
+        return text
+    url = "https://translate.googleapis.com/translate_a/single"
+    params = {'client': 'gtx', 'sl': 'ja', 'tl': 'en', 'dt': 't', 'q': text}
+    r = _requests.get(url, params=params, timeout=10)
+    r.raise_for_status()
+    data = r.json()
+    return ''.join(seg[0] for seg in data[0] if seg[0])
 
 st.title("商品案内 Excel Translator")
 st.write("xls か xlsx をアップロードしてください。翻訳と整形を行います。")
@@ -349,12 +358,14 @@ if 'Name' in df:
         urls = re.findall(r'(https?://\S+)', txt)
         text_only = re.sub(r'https?://\S+', '', txt).strip()
         try:
-            tr_text = translator.translate(text_only) if text_only else text_only
+            tr_text = _google_translate(text_only) if text_only else text_only
             if not tr_text:
                 tr_text = text_only
         except Exception:
             tr_text = text_only
-            translation_errors += 1
+            # 元テキストに日本語（ひらがな・カタカナ・漢字）が残っている場合のみ本当の失敗
+            if re.search(r'[぀-鿿]', text_only):
+                translation_errors += 1
         translated = tr_text + (' ' + ' '.join(urls) if urls else '')
         translated_names.append(translated)
         pct = int((i + 1) / max(total, 1) * 100)
