@@ -1,4 +1,4 @@
-# streamlit run /Users/hiroto/Documents/Github/auto-translation-ifplus/app.py
+#
 
 import streamlit as st
 import pandas as pd
@@ -74,8 +74,7 @@ manufacturer_map_default = {
     'プルーフ': 'PROOF',
     'ツキナギ': 'Tsukinagi',
     'シーワン': 'Xiwang',
-    'シーズナルプランツ': 'Seasonal plants',
-    'ああああ': 'AAAA'
+    'シーズナルプランツ': 'Seasonal plants'
 }
 
 # -----------------------------
@@ -340,41 +339,31 @@ df = normalize_maker(df)
 progress_bar = st.progress(0)
 message_placeholder = st.empty()
 
-# Translate Name with URL preservation (バッチ翻訳で高速化・エラー時は警告表示)
+# Translate Name with URL preservation
 if 'Name' in df:
     total = len(df)
-    progress_bar.progress(10)
-
-    # URLを分離してテキスト部分だけ抽出
-    url_map = {}
-    texts_to_translate = []
+    translated_names = []
+    translation_errors = 0
     for i, val in enumerate(df['Name'].fillna('')):
         txt = str(val).strip()
         urls = re.findall(r'(https?://\S+)', txt)
         text_only = re.sub(r'https?://\S+', '', txt).strip()
-        url_map[i] = urls
-        texts_to_translate.append(text_only)
-
-    # バッチ翻訳（一括で送る方がレート制限に引っかかりにくい）
-    translated_texts = texts_to_translate[:]  # デフォルトは原文
-    try:
-        non_empty = [(i, t) for i, t in enumerate(texts_to_translate) if t]
-        if non_empty:
-            idxs, txts = zip(*non_empty)
-            results = translator.translate_batch(list(txts))
-            for idx, result in zip(idxs, results):
-                translated_texts[idx] = result if result else texts_to_translate[idx]
-    except Exception as e:
-        st.warning(f"⚠️ 商品名の翻訳に失敗しました（Google Translateに接続できません）: {e}")
-
-    translated_names = []
-    for i, tr_text in enumerate(translated_texts):
-        urls = url_map.get(i, [])
-        translated_names.append(tr_text + (' ' + ' '.join(urls) if urls else ''))
-
+        try:
+            tr_text = translator.translate(text_only) if text_only else text_only
+            if not tr_text:
+                tr_text = text_only
+        except Exception:
+            tr_text = text_only
+            translation_errors += 1
+        translated = tr_text + (' ' + ' '.join(urls) if urls else '')
+        translated_names.append(translated)
+        pct = int((i + 1) / max(total, 1) * 100)
+        progress_bar.progress(pct)
+        if pct == 100:
+            message_placeholder.text('ダウンロードボタンがもう少しで出ます')
+    if translation_errors:
+        st.warning(f"⚠️ {translation_errors}件の商品名翻訳に失敗しました（Google Translateに接続できませんでした）")
     df['Name'] = translated_names
-    progress_bar.progress(90)
-    message_placeholder.text('ダウンロードボタンがもう少しで出ます')
 
 # Release handling（日本語テキストは正規表現で変換、翻訳不要）
 if 'Release' in df:
