@@ -1,4 +1,4 @@
-#
+# streamlit run /Users/hiroto/Documents/Github/auto-translation-ifplus/app.py
 
 import streamlit as st
 import pandas as pd
