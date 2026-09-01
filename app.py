@@ -8,7 +8,7 @@ import requests as _requests
 import time as _time
 from datetime import datetime
 from io import BytesIO
-from openpyxl.styles import Alignment, Border, Side
+from openpyxl.styles import Alignment, Border, Side, PatternFill, Font
 from openpyxl import load_workbook
 import xlrd
 import os
@@ -420,6 +420,20 @@ with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
     thin = Side(border_style='thin', color='000000')
     all_borders = Border(left=thin, right=thin, top=thin, bottom=thin)
 
+    # fill / font colors
+    hdr_fill = PatternFill(fill_type='solid', fgColor='1F1F1F')   # ヘッダー：ほぼ黒
+    hdr_font = Font(color='FF0000', bold=True)                     # ヘッダー：赤太字
+
+    # A,B,J,K列（Deadline, Release, OFF price, OFF %）：薄赤背景＋赤文字
+    red_cols  = {'Deadline', 'Release', 'OFF price', 'OFF %'}
+    red_fill  = PatternFill(fill_type='solid', fgColor='FFCCCC')
+    red_font  = Font(color='CC0000')
+
+    # C〜I列（Maker〜Maker price）：薄青背景＋黒文字
+    blue_cols = {'Maker', 'JAN', 'Name', 'Inner', 'Carton', 'BOX/carton', 'Maker price'}
+    blue_fill = PatternFill(fill_type='solid', fgColor='CCE5FF')
+    blue_font = Font(color='000000')
+
     # alignment and hyperlinks
     headers = [cell.value for cell in next(ws_out.iter_rows(min_row=1, max_row=1))]
     hdr_index = {h: i for i, h in enumerate(headers)}
@@ -429,9 +443,18 @@ with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
             # Apply thin border to every cell
             cell.border = all_borders
             if row_idx == 1:
-                # Header row: centered + rotated -90 degrees (vertical text)
+                # Header row: dark background + red font + rotated -90 degrees
+                cell.fill = hdr_fill
+                cell.font = hdr_font
                 cell.alignment = Alignment(horizontal='center', vertical='center', text_rotation=180)
                 continue
+            # Data rows: column-specific colors
+            if hdr in red_cols:
+                cell.fill = red_fill
+                cell.font = red_font
+            else:
+                cell.fill = blue_fill
+                cell.font = blue_font
             if hdr == 'Name':
                 cell.alignment = Alignment(horizontal='left', vertical='center')
                 src_idx = row_idx - 2
