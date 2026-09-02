@@ -420,19 +420,17 @@ with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
     thin = Side(border_style='thin', color='000000')
     all_borders = Border(left=thin, right=thin, top=thin, bottom=thin)
 
-    # fill / font colors
-    hdr_fill = PatternFill(fill_type='solid', fgColor='1F1F1F')   # ヘッダー：ほぼ黒
-    hdr_font = Font(color='FF0000', bold=True)                     # ヘッダー：赤太字
+    # A,B,J,K列（Deadline, Release, OFF price, OFF %）：薄オレンジ背景＋オレンジ文字（ヘッダー含む全行）
+    orange_cols = {'Deadline', 'Release', 'OFF price', 'OFF %'}
+    orange_fill = PatternFill(fill_type='solid', fgColor='FFD9B3')   # 薄オレンジ
+    orange_font = Font(color='E67000', bold=True)                     # オレンジ（ヘッダー）
+    orange_font_data = Font(color='E67000')                           # オレンジ（データ）
 
-    # A,B,J,K列（Deadline, Release, OFF price, OFF %）：薄赤背景＋赤文字
-    red_cols  = {'Deadline', 'Release', 'OFF price', 'OFF %'}
-    red_fill  = PatternFill(fill_type='solid', fgColor='FFCCCC')
-    red_font  = Font(color='CC0000')
-
-    # C〜I列（Maker〜Maker price）：薄青背景＋黒文字
-    blue_cols = {'Maker', 'JAN', 'Name', 'Inner', 'Carton', 'BOX/carton', 'Maker price'}
-    blue_fill = PatternFill(fill_type='solid', fgColor='CCE5FF')
-    blue_font = Font(color='000000')
+    # C〜I列（Maker〜Maker price）：ヘッダーはやや濃い紫、データ行は薄い紫、文字は黒
+    purple_hdr_fill  = PatternFill(fill_type='solid', fgColor='C8A8E0')  # やや濃い紫
+    purple_data_fill = PatternFill(fill_type='solid', fgColor='E8D5F5')  # 薄い紫
+    black_font       = Font(color='000000')
+    black_font_bold  = Font(color='000000', bold=True)
 
     # alignment and hyperlinks
     headers = [cell.value for cell in next(ws_out.iter_rows(min_row=1, max_row=1))]
@@ -440,28 +438,32 @@ with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
     for row_idx, row in enumerate(ws_out.iter_rows(min_row=1, max_row=ws_out.max_row), start=1):
         for col_idx, cell in enumerate(row):
             hdr = headers[col_idx]
-            # Apply thin border to every cell
             cell.border = all_borders
             if row_idx == 1:
-                # Header row: dark background + red font + rotated -90 degrees
-                cell.fill = hdr_fill
-                cell.font = hdr_font
+                # ヘッダー行：列グループ別に色分け＋縦書き
+                if hdr in orange_cols:
+                    cell.fill = orange_fill
+                    cell.font = orange_font
+                else:
+                    cell.fill = purple_hdr_fill
+                    cell.font = black_font_bold
                 cell.alignment = Alignment(horizontal='center', vertical='center', text_rotation=180)
                 continue
-            # Data rows: column-specific colors
-            if hdr in red_cols:
-                cell.fill = red_fill
-                cell.font = red_font
+            # データ行
+            if hdr in orange_cols:
+                cell.fill = orange_fill
+                cell.font = orange_font_data
             else:
-                cell.fill = blue_fill
-                cell.font = blue_font
+                cell.fill = purple_data_fill
+                cell.font = black_font
             if hdr == 'Name':
                 cell.alignment = Alignment(horizontal='left', vertical='center')
                 src_idx = row_idx - 2
                 if 0 <= src_idx < len(hyperlinks) and hyperlinks[src_idx]:
                     try:
                         cell.hyperlink = hyperlinks[src_idx]
-                        cell.style = 'Hyperlink'
+                        # リンクあり：青文字（背景は紫のまま）
+                        cell.font = Font(color='0563C1', underline='single')
                     except Exception:
                         pass
             elif hdr in ['Maker price', 'OFF price', 'OFF %']:
