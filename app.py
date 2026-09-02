@@ -424,7 +424,7 @@ with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
     orange_cols = {'Deadline', 'Release', 'OFF price', 'OFF %'}
     orange_fill = PatternFill(fill_type='solid', fgColor='FFD9B3')   # 薄オレンジ
     orange_font = Font(color='E67000', bold=True)                     # オレンジ（ヘッダー）
-    orange_font_data = Font(color='E67000')                           # オレンジ（データ）
+    orange_font_data = Font(color='E67000', bold=True)                 # オレンジ・太字（データ）
 
     # C〜I列（Maker〜Maker price）：ヘッダーはやや濃い紫、データ行は薄い紫、文字は黒
     purple_hdr_fill  = PatternFill(fill_type='solid', fgColor='C8A8E0')  # やや濃い紫
